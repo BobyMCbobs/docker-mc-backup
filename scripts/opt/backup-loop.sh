@@ -22,8 +22,8 @@ fi
 : "${BACKUP_ON_STARTUP:=true}"
 : "${PAUSE_IF_NO_PLAYERS:=false}"
 : "${PLAYERS_ONLINE_CHECK_INTERVAL:=5m}"
-: "${BACKUP_METHOD:=tar}" # currently one of tar, restic, rsync
-: "${TAR_COMPRESS_METHOD:=gzip}"  # bzip2 gzip zstd
+: "${BACKUP_METHOD:=tar}"        # currently one of tar, restic, rsync
+: "${TAR_COMPRESS_METHOD:=gzip}" # bzip2 gzip zstd
 : "${ZSTD_PARAMETERS:=-3 --long=25 --single-thread}"
 : "${PRUNE_BACKUPS_DAYS:=7}"
 : "${PRUNE_BACKUPS_COUNT:=}"
@@ -38,7 +38,7 @@ fi
 : "${ENABLE_SAVE_ALL:=true}"
 : "${ENABLE_SYNC:=true}"
 : "${EXCLUDES=*.jar,cache,logs,*.tmp}" # Comma separated list of glob(3) patterns
-: "${EXCLUDES_FILE:=}" # Path to file containing list of glob(3) patterns
+: "${EXCLUDES_FILE:=}"                 # Path to file containing list of glob(3) patterns
 : "${LINK_LATEST:=false}"
 : "${RESTIC_ADDITIONAL_TAGS=mc_backups}" # Space separated list of restic tags
 : "${RESTIC_HOSTNAME:=$(hostname)}"
@@ -50,6 +50,11 @@ fi
 : "${RCLONE_COMPRESS_METHOD:=gzip}"
 : "${RCLONE_REMOTE:=}"
 : "${RCLONE_DEST_DIR:=}"
+: "${MINIOCLIENT_ENDPOINT}"
+: "${MINIOCLIENT_DEST_DIR}"
+: "${MINIOCLIENT_ACCESS_KEY}"
+: "${MINIOCLIENT_SECRET_KEY}"
+: "${MINIOCLIENT_COMPRESS_METHOD:=gzip}"
 : "${PRE_SAVE_ALL_SCRIPT:=}"
 : "${PRE_BACKUP_SCRIPT:=}"
 : "${PRE_SAVE_ON_SCRIPT:=}"
@@ -81,7 +86,7 @@ is_one_shot() {
 }
 
 is_paused() {
-    [[ -e "${SRC_DIR}/.paused" ]]
+  [[ -e "${SRC_DIR}/.paused" ]]
 }
 
 is_elem_in_array() {
@@ -157,14 +162,14 @@ retry() {
   readonly retries interval
   shift 2
 
-  if (( retries < 0 )); then
+  if ((retries < 0)); then
     local retries_msg="infinite"
   else
     local retries_msg="${retries}"
   fi
 
   local i=-1 # -1 since we will increment it before printing
-  while (( retries >= ++i )) || [ "${retries_msg}" != "${retries}" ]; do
+  while ((retries >= ++i)) || [ "${retries_msg}" != "${retries}" ]; do
     # Send SIGINT after 5 minutes. If it doesn't shut down in 30 seconds, kill it.
     if output="$(timeout --signal=SIGINT --kill-after=30s 5m "${@}" 2>&1 | tr '\n' '\t')"; then
       log INFO "Command executed successfully ${*}"
@@ -237,7 +242,6 @@ load_rcon_password() {
 #   Passed a path to a log file that the backup tool's stdout and stderr should be written to.
 # prune() -> prune old backups. PRUNE_BACKUPS_DAYS is guaranteed to be positive.
 
-
 # shellcheck disable=SC2317
 tar() {
   readarray -td, includes_patterns < <(printf '%s' "${INCLUDES:-.}")
@@ -247,9 +251,9 @@ tar() {
   }
 
   _find_extra_backups() {
-  find "${DEST_DIR}" -maxdepth 1 -name "*.${backup_extension}" -exec ls -1Nt {} \+ | \
-    tail -n +$((PRUNE_BACKUPS_COUNT + 1)) | \
-    tr '\n' '\0'
+    find "${DEST_DIR}" -maxdepth 1 -name "*.${backup_extension}" -exec ls -1Nt {} \+ |
+      tail -n +$((PRUNE_BACKUPS_COUNT + 1)) |
+      tr '\n' '\0'
   }
 
   init() {
@@ -260,28 +264,28 @@ tar() {
     # - mmin needs to be an integer operand and bc produces decimal values by default
     #   - scale=0 to set zero decimal point values
     #   - however, also need the /1 trick to truncate to an integer : https://stackoverflow.com/a/53532113/121324
-    prune_backups_minutes=$(echo "scale=0; (${PRUNE_BACKUPS_DAYS} * 1440)/1"|bc)
+    prune_backups_minutes=$(echo "scale=0; (${PRUNE_BACKUPS_DAYS} * 1440)/1" | bc)
 
     case "${TAR_COMPRESS_METHOD}" in
-        gzip)
-        readonly tar_parameters=("--gzip")
-        readonly backup_extension="tgz"
-        ;;
+    gzip)
+      readonly tar_parameters=("--gzip")
+      readonly backup_extension="tgz"
+      ;;
 
-        bzip2)
-        readonly tar_parameters=("--bzip2")
-        readonly backup_extension="bz2"
-        ;;
+    bzip2)
+      readonly tar_parameters=("--bzip2")
+      readonly backup_extension="bz2"
+      ;;
 
-        zstd)
-        readonly tar_parameters=("--use-compress-program" "zstd ${ZSTD_PARAMETERS}")
-        readonly backup_extension="tar.zst"
-        ;;
+    zstd)
+      readonly tar_parameters=("--use-compress-program" "zstd ${ZSTD_PARAMETERS}")
+      readonly backup_extension="tar.zst"
+      ;;
 
-        *)
-        log ERROR 'TAR_COMPRESS_METHOD is not valid!'
-        exit 1
-        ;;
+    *)
+      log ERROR 'TAR_COMPRESS_METHOD is not valid!'
+      exit 1
+      ;;
     esac
   }
   backup() {
@@ -327,9 +331,9 @@ rsync() {
   }
 
   _find_extra_backups() {
-    find "${DEST_DIR}" -maxdepth 1 -type d ! -path "${DEST_DIR}" -print0  -exec ls -NtAd {} \+ | \
-    tail -n +$((PRUNE_BACKUPS_COUNT + 1)) | \
-    tr '\n' '\0'
+    find "${DEST_DIR}" -maxdepth 1 -type d ! -path "${DEST_DIR}" -print0 -exec ls -NtAd {} \+ |
+      tail -n +$((PRUNE_BACKUPS_COUNT + 1)) |
+      tr '\n' '\0'
   }
 
   init() {
@@ -346,12 +350,12 @@ rsync() {
     if [ -d "${DEST_DIR}/latest" ]; then
       log INFO "Latest found so using it for link"
       link_dest=("--link-dest" "${DEST_DIR}/latest")
-    elif [ $(ls "${DEST_DIR}" | wc -l ) -lt 1 ]; then  
+    elif [ $(ls "${DEST_DIR}" | wc -l) -lt 1 ]; then
       log INFO "No previous backups. Running full"
       link_dest=()
     else
       log INFO "Searching for latest backup to link with"
-      link_dest=("--link-dest" $(ls -td "${DEST_DIR}/${BACKUP_NAME}-"*|head -1))
+      link_dest=("--link-dest" $(ls -td "${DEST_DIR}/${BACKUP_NAME}-"* | head -1))
     fi
     log INFO "Backing up content in ${SRC_DIR} to ${outFile}"
     mkdir -p $outFile
@@ -372,7 +376,7 @@ rsync() {
 
     if [ -n "${PRUNE_BACKUPS_DAYS}" ] && [ "${PRUNE_BACKUPS_DAYS}" -gt 0 ]; then
       if [ -n "$(_find_old_backups -print -quit)" ]; then
-      log INFO "Pruning backup files older than ${PRUNE_BACKUPS_DAYS} days"
+        log INFO "Pruning backup files older than ${PRUNE_BACKUPS_DAYS} days"
         _find_old_backups -print -exec rm -r {} + | awk '{ printf "Removing %s\n", $0 }' | log INFO
       fi
     fi
@@ -385,12 +389,11 @@ rsync() {
     if ($0 !~ dest_dir "/.*/.*") {
       printf "Removing %s\n", $0
     }
-  }'| log INFO
+  }' | log INFO
     fi
   }
   call_if_function_exists "${@}"
 }
-
 
 # shellcheck disable=SC2317
 restic() {
@@ -401,30 +404,30 @@ restic() {
     command restic forget --tag "${restic_tags_filter}" ${PRUNE_RESTIC_RETENTION} "${@}"
   }
 
-  _unlock() {                                                                        
-  if ! [ -z "${output=$(command restic list locks 2>&1)}" ];then                     
-     log WARN "Confirmed stale lock on repo, unlocking..."                           
-     if [[ unlock=$(command restic unlock 2>&1) == *"success"* ]]; then              
-        log INFO "Successfully unlocked the repo"                                    
-     else                                                                            
-        log ERROR "Unable to unlock the repo. Is there another process running?"     
-        return 1                                                                          
-     fi                                                                                   
-  fi                                                                                      
+  _unlock() {
+    if ! [ -z "${output=$(command restic list locks 2>&1)}" ]; then
+      log WARN "Confirmed stale lock on repo, unlocking..."
+      if [[ unlock=$(command restic unlock 2>&1) == *"success"* ]]; then
+        log INFO "Successfully unlocked the repo"
+      else
+        log ERROR "Unable to unlock the repo. Is there another process running?"
+        return 1
+      fi
+    fi
   }
 
   _check() {
-      if ! output="$(command restic check 2>&1)"; then
-        log ERROR "Repository contains error! Aborting"
-        <<<"${output}" log ERROR
-        return 1
-      fi
+    if ! output="$(command restic check 2>&1)"; then
+      log ERROR "Repository contains error! Aborting"
+      <<<"${output}" log ERROR
+      return 1
+    fi
   }
 
   init() {
-    if [ -z "${RESTIC_PASSWORD:-}" ] \
-        && [ -z "${RESTIC_PASSWORD_FILE:-}" ] \
-        && [ -z "${RESTIC_PASSWORD_COMMAND:-}" ]; then
+    if [ -z "${RESTIC_PASSWORD:-}" ] &&
+      [ -z "${RESTIC_PASSWORD_FILE:-}" ] &&
+      [ -z "${RESTIC_PASSWORD_COMMAND:-}" ]; then
       log ERROR "At least one of" RESTIC_PASSWORD{,_FILE,_COMMAND} "needs to be set!"
       return 1
     fi
@@ -447,10 +450,10 @@ restic() {
       return 1
     elif <<<"${output}" grep -q 'repository is already locked exclusively'; then
       <<<"${output}" log ERROR
-      log INFO "Detected stale lock, confirming..."                  
-      _unlock              
+      log INFO "Detected stale lock, confirming..."
+      _unlock
       log INFO "Checking repo integrity"
-      _check  
+      _check
     else
       <<<"${output}" log ERROR
       log INTERNALERROR "Unhandled restic repository state."
@@ -458,7 +461,7 @@ restic() {
     fi
 
     # Used to construct tagging arguments and filters for snapshots
-    read -ra restic_tags <<< ${RESTIC_ADDITIONAL_TAGS}
+    read -ra restic_tags <<<${RESTIC_ADDITIONAL_TAGS}
     restic_tags+=("${BACKUP_NAME}")
     readonly restic_tags
 
@@ -466,11 +469,14 @@ restic() {
     restic_tags_arguments=()
     local tag
     for tag in "${restic_tags[@]}"; do
-        restic_tags_arguments+=( --tag "$tag")
+      restic_tags_arguments+=(--tag "$tag")
     done
     readonly restic_tags_arguments
     # Used for filtering backups to only match ours
-    restic_tags_filter="$(IFS=,; echo "${restic_tags[*]}")"
+    restic_tags_filter="$(
+      IFS=,
+      echo "${restic_tags[*]}"
+    )"
     readonly restic_tags_filter
   }
   backup() {
@@ -487,8 +493,9 @@ restic() {
     if isDebug || isTrue "$RESTIC_VERBOSE"; then
       args+=(-vv)
     fi
-    (cd "$SRC_DIR" &&
-          command restic backup "${args[@]}" "${restic_tags_arguments[@]}" "${excludes[@]}" "${includes_patterns[@]}" 2>&1 | tee "$1" | log INFO
+    (
+      cd "$SRC_DIR" &&
+        command restic backup "${args[@]}" "${restic_tags_arguments[@]}" "${excludes[@]}" "${includes_patterns[@]}" 2>&1 | tee "$1" | log INFO
     )
   }
   prune() {
@@ -502,40 +509,39 @@ restic() {
   call_if_function_exists "${@}"
 }
 
-
 # shellcheck disable=SC2317
 rclone() {
   readarray -td, includes_patterns < <(printf '%s' "${INCLUDES:-.}")
 
   _find_old_backups() {
     command rclone lsf --format "tp" "${RCLONE_REMOTE}:${RCLONE_DEST_DIR}" | grep ${BACKUP_NAME} | awk \
-            -v PRUNE_DATE="$(date '+%Y-%m-%d %H:%M:%S' --date="${PRUNE_BACKUPS_DAYS} days ago")" \
-            -v DESTINATION="${RCLONE_DEST_DIR%/}" \
-            'BEGIN { FS=";" } $1 < PRUNE_DATE { printf "%s/%s\n", DESTINATION, $2 }'
+      -v PRUNE_DATE="$(date '+%Y-%m-%d %H:%M:%S' --date="${PRUNE_BACKUPS_DAYS} days ago")" \
+      -v DESTINATION="${RCLONE_DEST_DIR%/}" \
+      'BEGIN { FS=";" } $1 < PRUNE_DATE { printf "%s/%s\n", DESTINATION, $2 }'
   }
   init() {
     # Check if rclone is installed and configured correctly
     mkdir -p "${DEST_DIR}"
     case "${RCLONE_COMPRESS_METHOD}" in
-        gzip)
-        readonly tar_parameters=("--gzip")
-        readonly backup_extension="tgz"
-        ;;
+    gzip)
+      readonly tar_parameters=("--gzip")
+      readonly backup_extension="tgz"
+      ;;
 
-        bzip2)
-        readonly tar_parameters=("--bzip2")
-        readonly backup_extension="bz2"
-        ;;
+    bzip2)
+      readonly tar_parameters=("--bzip2")
+      readonly backup_extension="bz2"
+      ;;
 
-        zstd)
-        readonly tar_parameters=("--use-compress-program" "zstd ${ZSTD_PARAMETERS}")
-        readonly backup_extension="tar.zst"
-        ;;
+    zstd)
+      readonly tar_parameters=("--use-compress-program" "zstd ${ZSTD_PARAMETERS}")
+      readonly backup_extension="tar.zst"
+      ;;
 
-        *)
-        log ERROR 'RCLONE_COMPRESS_METHOD is not valid!'
-        exit 1
-        ;;
+    *)
+      log ERROR 'RCLONE_COMPRESS_METHOD is not valid!'
+      exit 1
+      ;;
     esac
   }
   backup() {
@@ -566,8 +572,80 @@ rclone() {
     if [ -n "$(_find_old_backups)" ]; then
       log INFO "Pruning backup files older than ${PRUNE_BACKUPS_DAYS} days"
       _find_old_backups | tee \
-            >(awk '{ printf "Removing %s\n", $0 }' | log INFO) \
-            >(while read -r path; do command rclone deletefile "${RCLONE_REMOTE}:${path}"; done)
+        >(awk '{ printf "Removing %s\n", $0 }' | log INFO) \
+        >(while read -r path; do command rclone deletefile "${RCLONE_REMOTE}:${path}"; done)
+    fi
+  }
+  call_if_function_exists "${@}"
+}
+
+# shellcheck disable=SC2317
+minioclient() {
+  readarray -td, includes_patterns < <(printf '%s' "${INCLUDES:-.}")
+
+  _find_old_backups() {
+    command mcli ls --json "bucket/${MINIOCLIENT_DEST_DIR}" | jq -rcs '.[] | .lastModified + " " + .key' | grep "${BACKUP_NAME}" | sed \
+      -E 's/([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2}:[0-9]{2}:[0-9]{2}).* (.*)/\1 \2 \3/g' | awk \
+      -v PRUNE_DATE="$(date '+%Y-%m-%d %H:%M:%S' --date="${PRUNE_BACKUPS_DAYS} days ago")" \
+      -v DESTINATION="${MINIOCLIENT_DEST_DIR%/}" \
+      'BEGIN { FS=" " } $1 < PRUNE_DATE { printf "%s/%s\n", DESTINATION, $3 }'
+  }
+  init() {
+    mcli alias set bucket "$MINIOCLIENT_ENDPOINT" "$MINIOCLIENT_ACCESS_KEY" "$MINIOCLIENT_SECRET_KEY"
+    # Check if rclone is installed and configured correctly
+    mkdir -p "${DEST_DIR}"
+    case "${MINIOCLIENT_COMPRESS_METHOD}" in
+    gzip)
+      readonly tar_parameters=("--gzip")
+      readonly backup_extension="tgz"
+      ;;
+
+    bzip2)
+      readonly tar_parameters=("--bzip2")
+      readonly backup_extension="bz2"
+      ;;
+
+    zstd)
+      readonly tar_parameters=("--use-compress-program" "zstd ${ZSTD_PARAMETERS}")
+      readonly backup_extension="tar.zst"
+      ;;
+
+    *)
+      log ERROR 'MINIOCLIENT_COMPRESS_METHOD is not valid!'
+      exit 1
+      ;;
+    esac
+  }
+  backup() {
+    if [[ ! $1 ]]; then
+      log INTERNALERROR "Backup log path not passed to rsync.backup! Aborting"
+      exit 1
+    fi
+
+    ts=$(date +"%Y%m%d-%H%M%S")
+    outFile="${DEST_DIR}/${BACKUP_NAME}-${ts}.${backup_extension}"
+    log INFO "Backing up content in ${SRC_DIR} to ${outFile}"
+    command tar "${excludes[@]}" "${tar_parameters[@]}" -cf "${outFile}" -C "${SRC_DIR}" "${includes_patterns[@]}" || exitCode=$?
+    if [ ${exitCode:-0} -eq 0 ]; then
+      true
+    elif [ ${exitCode:-0} -eq 1 ]; then
+      log WARN "Dat files changed as we read it"
+    elif [ ${exitCode:-0} -gt 1 ]; then
+      log ERROR "tar exited with code ${exitCode}! Aborting"
+      exit 1
+    fi
+
+    exitCode=0
+    command mcli cp "${outFile}" "bucket/${MINIOCLIENT_DEST_DIR}" 2>&1 | tee "$1" || exitCode=$?
+    rm "${outFile}"
+    return $exitCode
+  }
+  prune() {
+    if [ -n "$(_find_old_backups)" ]; then
+      log INFO "Pruning backup files older than ${PRUNE_BACKUPS_DAYS} days"
+      _find_old_backups | tee \
+        >(awk '{ printf "Removing %s\n", $0 }' | log INFO) \
+        >(while read -r path; do command mcli rm "bucket/${path}"; done)
     fi
   }
   call_if_function_exists "${@}"
@@ -579,25 +657,25 @@ rclone() {
 
 if [[ $PRE_SAVE_ALL_SCRIPT ]]; then
   PRE_SAVE_ALL_SCRIPT_FILE=/tmp/pre-save-all
-  printf '#!/bin/bash\n\n%s' "$PRE_SAVE_ALL_SCRIPT" > "$PRE_SAVE_ALL_SCRIPT_FILE"
+  printf '#!/bin/bash\n\n%s' "$PRE_SAVE_ALL_SCRIPT" >"$PRE_SAVE_ALL_SCRIPT_FILE"
   chmod 700 "$PRE_SAVE_ALL_SCRIPT_FILE"
 fi
 
 if [[ $PRE_BACKUP_SCRIPT ]]; then
   PRE_BACKUP_SCRIPT_FILE=/tmp/pre-backup
-  printf '#!/bin/bash\n\n%s' "$PRE_BACKUP_SCRIPT" > "$PRE_BACKUP_SCRIPT_FILE"
+  printf '#!/bin/bash\n\n%s' "$PRE_BACKUP_SCRIPT" >"$PRE_BACKUP_SCRIPT_FILE"
   chmod 700 "$PRE_BACKUP_SCRIPT_FILE"
 fi
 
 if [[ $PRE_SAVE_ON_SCRIPT ]]; then
   PRE_SAVE_ON_SCRIPT_FILE=/tmp/pre-save-on
-  printf '#!/bin/bash\n\n%s' "$PRE_SAVE_ON_SCRIPT" > "$PRE_SAVE_ON_SCRIPT_FILE"
+  printf '#!/bin/bash\n\n%s' "$PRE_SAVE_ON_SCRIPT" >"$PRE_SAVE_ON_SCRIPT_FILE"
   chmod 700 "$PRE_SAVE_ON_SCRIPT_FILE"
 fi
 
 if [[ $POST_BACKUP_SCRIPT ]]; then
   POST_BACKUP_SCRIPT_FILE=/tmp/post-backup
-  printf '#!/bin/bash\n\n%s' "$POST_BACKUP_SCRIPT" > "$POST_BACKUP_SCRIPT_FILE"
+  printf '#!/bin/bash\n\n%s' "$POST_BACKUP_SCRIPT" >"$POST_BACKUP_SCRIPT_FILE"
   chmod 700 "$POST_BACKUP_SCRIPT_FILE"
 fi
 
@@ -631,7 +709,7 @@ if [[ $EXCLUDES_FILE ]]; then
       if [ -n "${pattern}" ]; then
         excludes+=(--exclude "${pattern}")
       fi
-    done < "${EXCLUDES_FILE}"
+    done <"${EXCLUDES_FILE}"
   fi
 fi
 
@@ -724,7 +802,7 @@ while true; do
 
   rm "$backup_log"
 
-  if (( PRUNE_BACKUPS_DAYS > 0 )); then
+  if ((PRUNE_BACKUPS_DAYS > 0)); then
     "${BACKUP_METHOD}" prune
   fi
 
@@ -734,7 +812,7 @@ while true; do
 
   # If BACKUP_INTERVAL is not a valid number (i.e. 24h), we want to sleep.
   # Only raw numeric value <= 0 will break
-  if (( BACKUP_INTERVAL <= 0 )) &>/dev/null; then
+  if ((BACKUP_INTERVAL <= 0)) &>/dev/null; then
     break
   fi
 

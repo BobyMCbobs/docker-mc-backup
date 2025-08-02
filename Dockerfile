@@ -54,6 +54,8 @@ RUN apk -U --no-cache add \
     bash \
     coreutils \
     curl \
+    minio-client \
+    jq \
     openssh-client \
     tar \
     tzdata \
